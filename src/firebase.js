@@ -6,14 +6,13 @@ import { toast } from "react-toastify";
 // TODO: Add SDKs for Firebase products that you want to use
 // https://firebase.google.com/docs/web/setup#available-libraries
 
-// Your web app's Firebase configuration
 const firebaseConfig = {
-  apiKey: "AIzaSyBKgrVFz5HOa15sMrtD8uSp8qE8qV1ayl8",
-  authDomain: "netflix-clone-19838.firebaseapp.com",
-  projectId: "netflix-clone-19838",
-  storageBucket: "netflix-clone-19838.appspot.com",
-  messagingSenderId: "697067372283",
-  appId: "1:697067372283:web:2885646028b1e7c468fa5e"
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
 };
 
 // Initialize Firebase
