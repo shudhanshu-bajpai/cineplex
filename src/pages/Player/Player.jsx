@@ -1,48 +1,52 @@
-import React, { useEffect,useState } from 'react'
-import {useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useState } from 'react'
+import { Link, useParams, useSearchParams, useLocation } from 'react-router-dom'
+import { catalog } from '../../catalog'
+import { featured, picks } from '../../assets/cards/Cards_data'
+import { ArrowLeft } from 'lucide-react'
+import { spotlight } from '../../assets/spotlight'
 import './Player.css'
-import back_arrow_icon from '../../assets/back_arrow_icon.png'
 
+export default function Player() {
+  const { id } = useParams()
+  const [params] = useSearchParams()
+  const type = params.get('type') || 'movie'
+  const { state } = useLocation()
+  const [video, setVideo] = useState()
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
 
-function Player() {
-  
-  const {id} = useParams();
-  const navigate = useNavigate();
-  const [apiData, setApiData] = useState({
-     name:'',
-     key:'',
-     published_at:'',
-     type:''
-
-  });
-
-  const options = {
-    method: 'GET',
-    headers: {
-      accept: 'application/json',
-      Authorization: 'Bearer eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiI4MjFmNTA4OTEzODE0Njg4NTNiZjg4ZmQxMDI5MzA4ZCIsInN1YiI6IjY2NzU1YjQ2MjMzZmM2NTU3YWIwNGJkNyIsInNjb3BlcyI6WyJhcGlfcmVhZCJdLCJ2ZXJzaW9uIjoxfQ.pVhQXVg4IeowmT4sOFi_-6tBhv9TdHi92Lmqz5MiN68'
-    }
-  };
-
-   useEffect(()=>{
-    fetch(`https://api.themoviedb.org/3/movie/${id}/videos?language=en-US`, options)
-    .then(response => response.json())
-    .then(response => setApiData(response.results[0]))
-    .catch(err => console.error(err));
-   })
+  useEffect(() => {
+    const controller = new AbortController()
+    const fallback = [featured, ...spotlight, ...picks].find(item => item.id === Number(id) && item.type === type)
+    setVideo(undefined)
+    setFailed(false)
+    catalog({ id, type }, controller.signal).then(data => {
+      if (!controller.signal.aborted) setVideo(data.video || fallback || null)
+    }).catch(() => {
+      if (controller.signal.aborted) return
+      setFailed(true)
+      setVideo(fallback || null)
+    })
+    return () => controller.abort()
+  }, [id, type, attempt])
 
   return (
-    <div className='player'>
-      <img src={back_arrow_icon} alt="" onClick={()=>{navigate(-1)}} />
-      <iframe width='90%' height='90%' src={`https://www.youtube.com/embed/${apiData.key}`}
-      title='trailer' frameBorder='0' allowFullScreen> </iframe>
-      <div className="player-info">
-        <p>{apiData.published_at.slice(0,10)}</p>
-        <p>{apiData.name}</p>
-        <p>{apiData.type}</p>
-      </div>
-    </div>
+    <main className="player">
+      <Link className="back" to={/^\/(home)?(\?|$)/.test(state?.home) ? state.home : '/'} replace>
+        <ArrowLeft size={20} /> Back to CineVerse
+      </Link>
+      {video === undefined ? <p role="status">Loading trailer…</p> : video ? <>
+        <iframe src={'https://www.youtube.com/embed/' + video.key} title={video.name || 'Trailer'}
+          allow="encrypted-media; picture-in-picture; fullscreen" allowFullScreen />
+        <div className="player-info">
+          <span>{video.date}</span>
+          <strong>{video.name}</strong>
+          <a href={'https://www.youtube.com/watch?v=' + video.key} target="_blank" rel="noreferrer">Watch on YouTube ↗</a>
+        </div>
+      </> : <>
+        <p role="status">{failed ? 'Could not load this trailer.' : 'No trailer is available for this title.'}</p>
+        {failed && <button onClick={() => setAttempt(attempt + 1)}>Try again</button>}
+      </>}
+    </main>
   )
 }
-
-export default Player;

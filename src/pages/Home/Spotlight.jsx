@@ -1,0 +1,47 @@
+import { useState } from 'react'
+import { Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, Play, Sparkles, Star } from 'lucide-react'
+import { Link, useLocation } from 'react-router-dom'
+import { spotlight } from '../../assets/spotlight'
+import { playerUrl } from '../../catalog'
+
+export default function Spotlight({ saved, onToggle, diary, onLog }) {
+  const [index, setIndex] = useState(0)
+  const item = spotlight[index]
+  const { pathname } = useLocation()
+  const inList = saved.some(entry => playerUrl(entry) === playerUrl(item))
+  const entry = diary.find(record => playerUrl(record) === playerUrl(item))
+  const Icon = inList ? BookmarkCheck : Bookmark
+  return (
+    <section className="spotlight" aria-label="Spotlight">
+      <img key={item.id} src={item.image} alt="" />
+      <div className="feature" aria-live="polite">
+        <span className="eyebrow"><Sparkles size={16} /> Spotlight</span>
+        <h1 className={item.name.length > 20 ? 'long-title' : ''}>{item.name}</h1>
+        <div className="metadata">
+          <b><Star size={16} fill="currentColor" /> {item.rating}</b>
+          <span>{item.year}</span><span>{item.duration}</span><span>{item.genres}</span>
+        </div>
+        <p>{item.description}</p>
+        <div className="actions">
+          <Link to={playerUrl(item)} state={{ home: pathname }} className="primary">
+            <Play size={18} fill="currentColor" /> Watch trailer
+          </Link>
+          <button className="secondary" aria-pressed={inList} onClick={() => onToggle(item)}>
+            <Icon size={18} /> {inList ? 'Saved' : 'Watchlist'}
+          </button>
+          <button className="circle" aria-label={'Rate ' + item.name} title="Rate or mark watched" onClick={() => onLog(item)}>
+            <Star size={19} fill={entry ? '#ffce59' : 'none'} />
+          </button>
+        </div>
+      </div>
+      <div className="feature-nav">
+        <div className="dots">
+          {spotlight.map((movie, i) => <button key={movie.id} aria-label={'Show ' + movie.name}
+            aria-pressed={i === index} onClick={() => setIndex(i)} />)}
+        </div>
+        <button className="circle" aria-label="Previous spotlight" onClick={() => setIndex((index + spotlight.length - 1) % spotlight.length)}><ChevronLeft /></button>
+        <button className="circle" aria-label="Next spotlight" onClick={() => setIndex((index + 1) % spotlight.length)}><ChevronRight /></button>
+      </div>
+    </section>
+  )
+}

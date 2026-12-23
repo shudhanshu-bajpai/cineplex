@@ -1,53 +1,65 @@
-import React, {useEffect, useRef} from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Bookmark, ChevronDown, LogOut, WandSparkles, Search, X } from 'lucide-react'
+import { toast } from 'react-toastify'
+import { logout, authError } from '../../firebase'
+import Brand from '../Brand'
 import './Navbar.css'
-import logo from '../../assets/logo.png'
-import search_icon from '../../assets/search_icon.svg'
-import bell_icon from '../../assets/bell_icon.svg'
-import profile_icon from '../../assets/profile_img.png'
-import caret_icon from '../../assets/caret_icon.svg'
-import {logout } from '../../firebase'
 
-function Navbar() {
+const sections = [
+  ['', 'Discover'], ['movie', 'Movies'], ['tv', 'TV Shows'], ['night', 'Movie night'], ['list', 'Library'],
+]
 
-  const navRef = useRef();
-  useEffect(()=>{
-    window.addEventListener('scroll', ()=>{
-      if(window.scrollY > 100){
-        navRef.current.classList.add('nav-dark');
+function Account({ user }) {
+  const [open, setOpen] = useState(false)
+  const menu = useRef(null)
+  useEffect(() => {
+    function outside(event) {
+      if (!menu.current?.contains(event.target)) setOpen(false)
     }
-  else{
-    navRef.current.classList.remove('nav-dark');
-    }
-  })
-  },[])
-
+    document.addEventListener('pointerdown', outside)
+    return () => document.removeEventListener('pointerdown', outside)
+  }, [])
   return (
-    <div ref={navRef} className='navbar'>
-        <div className='navbar-left'>
-            <img src={logo} alt="" />
-            <ul>
-                <li>Home</li>
-                <li>TV Shows</li>
-                <li>Movies</li>
-                <li>New & Popular</li>
-                <li>My List</li>
-                <li>Browse by Languages</li>
-            </ul>
-        </div>
-        <div className='navbar-right'>
-             <img src={search_icon} alt="" className='icons'/>
-             <p>Children</p>
-             <img src={bell_icon} alt="" className='icons'/>
-             <div className='navbar-profile'>
-                <img src={profile_icon} alt="" className='profile'/>
-                <img src={caret_icon} alt="" className=''/>
-                <div className="dropdown">
-                  <p onClick={()=>{logout()}}>Sign Out of Neflix</p>
-                </div>
-             </div>
-        </div>
+    <div ref={menu} className="profile-menu" onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+    }} onKeyDown={event => { if (event.key === 'Escape') setOpen(false) }}>
+      <button className="account-button" aria-expanded={open} aria-label="Account" onClick={() => setOpen(!open)}>
+        <span>{(user.displayName || user.email || '?')[0].toUpperCase()}</span><ChevronDown size={16} />
+      </button>
+      {open && <div className="dropdown">
+        <strong>{user.displayName || 'My account'}</strong>
+        <span>{user.email}</span>
+        <button onClick={() => logout().catch(error => toast.error(authError(error)))}>
+          <LogOut size={16} /> Sign out
+        </button>
+      </div>}
     </div>
   )
 }
 
-export default Navbar
+export default function Navbar({ view, query, user, onSearch }) {
+  const base = user ? '/home' : '/'
+  return (
+    <header className="masthead">
+      <div className="navbar">
+        <Brand />
+        <nav className="sections">
+          {sections.map(([key, label]) => <Link key={key} aria-label={label} aria-current={(view === key || (view === 'diary' && key === 'list')) ? 'page' : undefined}
+            to={key === 'list' ? '/home?view=list' : key ? base + '?view=' + key : base}>
+            {key === 'night' && <WandSparkles size={16} color="var(--mint)" />}{key === 'list' && <Bookmark size={16} />}{label}</Link>)}
+        </nav>
+        <div className="nav-tools">
+          <label className={'search-box' + (view === 'search' ? ' searching' : '')}>
+            <Search size={18} />
+            <input type="search" aria-label="Search titles" placeholder="Search titles..." value={query}
+              onChange={event => onSearch(event.target.value)}
+              onKeyDown={event => { if (event.key === 'Escape') onSearch('') }} />
+            {query && <button aria-label="Clear search" onClick={() => onSearch('')}><X size={16} /></button>}
+          </label>
+          {user ? <Account user={user} /> : <Link to="/login" className="primary">Sign in</Link>}
+        </div>
+      </div>
+    </header>
+  )
+}

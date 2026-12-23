@@ -1,49 +1,66 @@
-import React, {useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import { Bookmark, BookmarkCheck, ChevronRight, Film, Star, TrendingUp } from 'lucide-react'
+import { Link, useLocation } from 'react-router-dom'
+import { playerUrl } from '../../catalog'
 import './TitleCards.css'
-import cards_data from '../../assets/cards/Cards_data'
-import {Link} from 'react-router-dom'
 
-
-
-const TitleCards = ({title, category}) => {
-  const [apiData, setApiData] = useState([]);
-  const cardsRef = useRef();
-  const options = {
-    method: 'GET',
-    headers: {
-      accept: 'application/json',
-      Authorization: 'Bearer eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiI4MjFmNTA4OTEzODE0Njg4NTNiZjg4ZmQxMDI5MzA4ZCIsInN1YiI6IjY2NzU1YjQ2MjMzZmM2NTU3YWIwNGJkNyIsInNjb3BlcyI6WyJhcGlfcmVhZCJdLCJ2ZXJzaW9uIjoxfQ.pVhQXVg4IeowmT4sOFi_-6tBhv9TdHi92Lmqz5MiN68'
-    }
-  };
-  
- 
-  const handleWheel = (event) =>{
-  event.preventDefault();
-  cardsRef.current.scrollLeft += event.deltaY;
-}
-
-useEffect(()=>{
-  fetch(`https://api.themoviedb.org/3/movie/${category?category:'now_playing'}?language=en-US&page=1`, options)
-  .then(response => response.json())
-  .then(response => setApiData(response.results))
-  .catch(err => console.error(err));
-
-  cardsRef.current.addEventListener('wheel', handleWheel);
-  },[])
-
+function Poster({ item }) {
+  const [broken, setBroken] = useState(false)
+  const image = broken ? item.image : item.poster || item.image
   return (
-    <div className='title-cards'>
-      <h2>{title?title:'Popular on Netflix'}</h2>
-      <div className='card-list' ref={cardsRef}>
-        {apiData.map((card, index)=>{
-           return <Link to={`/player/${card.id}`} className="card" key={index}>
-            <img src={`https://image.tmdb.org/t/p/w500`+card.backdrop_path} alt='' />
-            <p>{card.original_title}</p>
-           </Link>
-        })}
-      </div>
+    <div className="card-image">
+      <Film size={32} />
+      {image && <img src={image} loading="lazy" alt="" onError={event => {
+        if (image === item.image) event.currentTarget.hidden = true
+        else setBroken(true)
+      }} />}
+      {item.rating && <span className="rating"><Star size={12} fill="currentColor" />{item.rating}</span>}
     </div>
   )
 }
 
-export default TitleCards
+export default function TitleCards({ title, titles, saved, onToggle, grid, trending, diary, onLog, history }) {
+  const { search, pathname } = useLocation()
+  const [expanded, setExpanded] = useState(false)
+  const section = useRef(null)
+
+  return (
+    <section className="title-cards" ref={section}>
+      {title && <div className="row-header">
+        <h2>{trending && <TrendingUp size={25} />}{title}</h2>
+        {!grid && titles.length > 6 && <button aria-expanded={expanded} onClick={() => {
+          if (expanded) section.current.scrollIntoView()
+          setExpanded(!expanded)
+        }}>{expanded ? 'Show less' : 'View all'} <ChevronRight size={17} /></button>}
+      </div>}
+      <div className={grid || expanded ? 'card-grid' : 'card-list'}>
+        {titles.map(item => {
+          const url = playerUrl(item)
+          const inList = saved.some(entry => playerUrl(entry) === url)
+          const entry = diary.find(record => playerUrl(record) === url)
+          const Icon = inList ? BookmarkCheck : Bookmark
+          return (
+            <article className="card" key={url}>
+              <Link to={url} state={{ home: pathname + search }}>
+                <Poster item={item} />
+                <h3>{item.name}</h3>
+                <p>{item.year && item.year + ' · '}{item.type === 'tv' ? 'TV Show' : 'Movie'}</p>
+              </Link>
+              <button className="save" aria-label={(inList ? 'Remove ' : 'Add ') + item.name + (inList ? ' from watchlist' : ' to watchlist')}
+                aria-pressed={inList} onClick={() => onToggle(item)}><Icon size={17} /></button>
+              <button className={'log-action' + (entry ? ' logged' : '')}
+                onClick={() => onLog(item)} aria-label={(entry ? 'Edit diary entry for ' : 'Rate ') + item.name}>
+                <Star size={14} fill={entry?.score ? 'currentColor' : 'none'} />
+                {entry ? entry.score ? entry.score + '/5 · Edit' : 'Watched · Edit' : 'Rate'}
+              </button>
+              {history && entry && <>
+                <time dateTime={new Date(entry.watchedAt).toISOString()}>{new Date(entry.watchedAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}</time>
+                {entry.note && <span className="diary-note">{entry.note}</span>}
+              </>}
+            </article>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
