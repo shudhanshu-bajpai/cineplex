@@ -1,3 +1,5 @@
+import { discoveryRequest, discoveryResult, normalizeTitle } from '../server/discovery.js'
+
 const categories = new Set([
   'trending/movie/week', 'movie/popular', 'movie/top_rated', 'movie/upcoming', 'movie/now_playing', 'tv/popular',
 ])
@@ -21,9 +23,9 @@ export function chooseVideo(results) {
     ?? videos[0]
 }
 
-async function request(path, token, language = 'en-US') {
+async function fetchData(path, token, query = {}) {
   const url = new URL('https://api.themoviedb.org/3/' + path)
-  url.searchParams.set('language', language)
+  url.search = new URLSearchParams({ language: 'en-US', ...query })
   const signal = AbortSignal.timeout(5000)
   for (let attempt = 0; ; attempt++) {
     try {
@@ -33,14 +35,18 @@ async function request(path, token, language = 'en-US') {
       })
       if (response.status >= 500) throw new TypeError('Temporary catalog failure')
       if (!response.ok) throw new Error('Catalog unavailable')
-      const { results } = await response.json()
-      if (!Array.isArray(results)) throw new Error('Invalid catalog response')
-      return results
+      return await response.json()
     } catch (error) {
       if (!(error instanceof TypeError) || attempt >= 2 || signal.aborted) throw error
       await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)))
     }
   }
+}
+
+async function request(path, token, language = 'en-US') {
+  const { results } = await fetchData(path, token, { language })
+  if (!Array.isArray(results)) throw new Error('Invalid catalog response')
+  return results
 }
 
 // Share simultaneous requests for a category, including React's development remount.
@@ -64,25 +70,22 @@ export async function serveCatalog(req, res, token) {
     res.setHeader('Allow', 'GET')
     return send(405, { error: 'GET required' })
   }
-  const path = endpoint(new URL(req.url, 'http://localhost').searchParams)
-  if (!path) return send(400, { error: 'Invalid category or title' })
+  const params = new URL(req.url, 'http://localhost').searchParams
+  const discovery = discoveryRequest(params)
+  const path = params.has('action') ? null : endpoint(params)
+  if (!path && !discovery) return send(400, { error: 'Invalid category or title' })
   if (!token) return send(503, { error: 'Catalog is not configured' })
 
   try {
+    if (discovery) {
+      const data = await fetchData(discovery.path, token, discovery.query)
+      const result = discoveryResult(params, data)
+      return result ? send(200, result) : send(404, { error: 'Unavailable' })
+    }
     if (categories.has(path)) {
       const results = await categoryResults(path, token)
-      const titles = results.filter(item => item?.id && (item.title || item.name) && !item.adult)
-        .map(item => ({
-          id: item.id, type: path.startsWith('tv/') ? 'tv' : 'movie', name: item.title || item.name,
-          image: item.backdrop_path ? 'https://image.tmdb.org/t/p/w500' + item.backdrop_path : null,
-          language: item.original_language,
-          genreIds: Array.isArray(item.genre_ids) ? item.genre_ids : [],
-          description: item.overview || '',
-          release: item.release_date || item.first_air_date || '',
-          poster: item.poster_path ? 'https://image.tmdb.org/t/p/w500' + item.poster_path : null,
-          year: (item.release_date || item.first_air_date || '').slice(0, 4),
-          rating: item.vote_average > 0 ? item.vote_average.toFixed(1) : null,
-        }))
+      const type = path.startsWith('tv/') ? 'tv' : 'movie'
+      const titles = results.map(item => normalizeTitle(item, type)).filter(Boolean)
       return send(200, { titles })
     }
     let video = chooseVideo(await request(path, token))

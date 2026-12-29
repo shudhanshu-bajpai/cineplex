@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, Play, Sparkles, Star } from 'lucide-react'
+import { Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, Info, Play, Sparkles, Star } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
 import { spotlight } from '../../assets/spotlight'
-import { playerUrl } from '../../catalog'
+import { playerUrl, titleUrl } from '../../catalog'
 
 export default function Spotlight({ saved, onToggle, diary, onLog }) {
   const [index, setIndex] = useState(0)
@@ -16,7 +16,7 @@ export default function Spotlight({ saved, onToggle, diary, onLog }) {
       <img key={item.id} src={item.image} alt="" />
       <div className="feature" aria-live="polite">
         <span className="eyebrow"><Sparkles size={16} /> Spotlight</span>
-        <h1 className={item.name.length > 20 ? 'long-title' : ''}>{item.name}</h1>
+        <h1 className={item.name.length > 20 ? 'long-title' : ''}><Link className="featured-link" to={titleUrl(item)} state={{ back: true }} aria-label={'Details for ' + item.name}>{item.name} <Info size={23} /></Link></h1>
         <div className="metadata">
           <b><Star size={16} fill="currentColor" /> {item.rating}</b>
           <span>{item.year}</span><span>{item.duration}</span><span>{item.genres}</span>

@@ -1,8 +1,10 @@
+import { useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
-import { Bookmark, BookmarkCheck, Dices, Play, Sparkles, Star, Users, WandSparkles } from 'lucide-react'
+import { Bookmark, BookmarkCheck, Dices, Play, Sparkles, Star, Tv, Users, WandSparkles } from 'lucide-react'
 import { moods, recommend, tags } from '../../recommendations'
-import { playerUrl } from '../../catalog'
+import { playerUrl, titleUrl } from '../../catalog'
 import TitleCards from '../../components/TitleCards/TitleCards'
+import WatchParty from './WatchParty'
 
 function Mood({ title, current, choose }) {
   return (
@@ -14,9 +16,12 @@ function Mood({ title, current, choose }) {
   )
 }
 
-export default function MovieNight({ titles, loading, saved, diary, onToggle, onLog }) {
+export default function MovieNight({ titles, loading, user, saved, diary, onToggle, onLog }) {
   const [params, setParams] = useSearchParams()
   const { pathname, search } = useLocation()
+  const roomCode = params.get('room') || ''
+  const [partyOpen, setPartyOpen] = useState(Boolean(roomCode))
+  const [partySeed, setPartySeed] = useState(null)
   const watchlistOnly = params.get('pool') === 'saved'
   const first = params.get('mood') || 'Anything'
   const second = params.get('friend')
@@ -40,18 +45,60 @@ export default function MovieNight({ titles, loading, saved, diary, onToggle, on
     setParams(next, { replace: true })
   }
 
+  function setRoomParam(code) {
+    const next = new URLSearchParams(params)
+    if (code) next.set('room', code)
+    else next.delete('room')
+    setParams(next, { replace: true })
+  }
+
+  function openWatchParty(seedItem = null) {
+    setPartySeed(seedItem)
+    setPartyOpen(true)
+  }
+
+  const showingParty = partyOpen || Boolean(roomCode)
+
   return (
     <section className="movie-night">
       <div className="night-heading">
         <div>
           <span className="eyebrow"><WandSparkles size={16} /> Movie night</span>
           <h1>What fits tonight?</h1>
-          <p>Mix two moods or pick your own. Your ratings help shape the shortlist.</p>
+          <p>Mix moods, start a synced watch party with friends, and chat live while watching together.</p>
         </div>
-        <button className="secondary" aria-pressed={!!second} onClick={() => change('friend', second ? null : 'Anything')}>
-          <Users size={18} />{second ? 'Switch to solo' : 'Add a friend'}
-        </button>
+        <div className="actions">
+          <button
+            className={showingParty ? 'primary' : 'secondary'}
+            aria-pressed={showingParty}
+            onClick={() => {
+              if (showingParty && !roomCode) setPartyOpen(false)
+              else openWatchParty(item || null)
+            }}
+          >
+            <Tv size={18} />{showingParty ? 'Watch party' : 'Watch together'}
+          </button>
+          {!showingParty && (
+            <button className="secondary" aria-pressed={!!second} onClick={() => change('friend', second ? null : 'Anything')}>
+              <Users size={18} />{second ? 'Switch to solo' : 'Add a friend'}
+            </button>
+          )}
+        </div>
       </div>
+
+      {showingParty ? (
+        <WatchParty
+          user={user}
+          roomCode={roomCode}
+          initialTitle={partySeed || item || titles[0]}
+          titles={titles}
+          onRoomChange={code => {
+            setRoomParam(code)
+            if (!code) setPartyOpen(false)
+          }}
+        />
+      ) : (
+      <>
       <div className="night-layout">
         <div className="night-options">
           <fieldset>
@@ -72,7 +119,7 @@ export default function MovieNight({ titles, loading, saved, diary, onToggle, on
             <span className="eyebrow"><Sparkles size={16} />
               {together ? match.fit.length === 2 ? 'Matches both moods' : 'Closest match' : 'Tonight’s pick'}
             </span>
-            <h2>{item.name}</h2>
+            <h2><Link to={titleUrl(item)} state={{ back: true }}>{item.name} ↗</Link></h2>
             <div className="metadata">
               {item.rating && <b><Star size={15} fill="currentColor" /> {item.rating}</b>}
               {item.year && <span>{item.year}</span>}<span>{item.type === 'tv' ? 'TV show' : 'Movie'}</span>
@@ -84,6 +131,7 @@ export default function MovieNight({ titles, loading, saved, diary, onToggle, on
             </small>}
             <div className="actions">
               <Link className="primary" to={playerUrl(item)} state={{ home: pathname + search }}><Play size={16} fill="currentColor" /> Trailer</Link>
+              <button className="secondary" onClick={() => openWatchParty(item)}><Users size={16} /> Watch together</button>
               {matches.length > 1 && <button className="secondary" onClick={() => change('pick', playerUrl(matches[(index + 1) % matches.length].item))}>
                 <Dices size={18} /> Pick again
               </button>}
@@ -94,6 +142,8 @@ export default function MovieNight({ titles, loading, saved, diary, onToggle, on
         </article> : <div className="night-empty" role="status">{loading ? 'Finding a match…' : 'No unseen matches. Try a different mood or format.'}</div>}
       </div>
       {other.length > 0 && <TitleCards title="More picks for tonight" titles={other} saved={saved} onToggle={onToggle} onLog={onLog} diary={diary} />}
+      </>
+      )}
     </section>
   )
 }

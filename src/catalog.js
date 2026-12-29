@@ -29,3 +29,7 @@ export function bookmark(item) {
   delete title.watchedAt
   return title
 }
+
+export function titleUrl({ type, id }) {
+  return '?view=title&type=' + type + '&id=' + id
+}

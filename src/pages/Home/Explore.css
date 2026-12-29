@@ -1,0 +1,61 @@
+.explore .return,.provider-credit a,.providers label { display: inline-flex; align-items: center; gap: 7px; }
+.explore .return { color: var(--muted); margin-bottom: 20px; font-size: 14px; }
+.explore .return:hover,.provider-credit a { color: var(--mint); }
+.title-feature { background: var(--panel); border-radius: 24px; min-height: clamp(400px,35vw,600px); display: flex; align-items: center; position: relative; isolation: isolate; overflow: hidden; }
+.title-feature > img,.title-feature::before { content: ''; position: absolute; inset: 0; object-fit: cover; width: 100%; height: 100%; z-index: -2; }
+.title-feature::before { background: linear-gradient(90deg,#030916f2,#0309169c 54%,transparent),linear-gradient(0deg,#030916ad,transparent); z-index: -1; }
+.title-feature > div { max-width: 800px; padding: clamp(28px,4vw,64px); }
+.explore h1 { margin: 12px 0 20px; font-size: clamp(34px,4.8vw,72px); overflow-wrap: anywhere; }
+.title-feature p { color: #dbe1e9; margin: 22px 0; max-width: 590px; line-height: 1.7; }
+.explore h2 { font-size: clamp(22px,2vw,30px); }
+.explore .actions > * { font-size: 14px; min-height: 42px; padding: 0 17px; }
+.providers { background: var(--panel); padding: clamp(18px,2.6vw,38px); border-radius: 20px; margin: 26px 0 36px; border: 1px solid var(--line); }
+.providers .row-header { flex-wrap: wrap; }
+.providers label { color: var(--mint); }
+.providers label select { margin: 0; max-width: 200px; color: white; font-size: 14px; }
+.providers dl > div { display: grid; grid-template-columns: 125px 1fr; align-items: start; gap: 10px; margin: 14px 0; }
+.providers dt { color: var(--muted); padding-top: 6px; }
+.provider-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.provider-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 11px 5px 6px;
+  border-radius: 10px;
+  background: #0d141ee0;
+  border: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 700;
+  color: #f6f8fc;
+}
+.provider-chip:hover { border-color: var(--mint); color: var(--mint); }
+.provider-chip img { width: 24px; height: 24px; border-radius: 6px; object-fit: cover; }
+.hero-providers { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-top: 22px; }
+.hero-providers-label { font-size: 13px; font-weight: 700; color: var(--muted); }
+.provider-credit { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; justify-content: space-between; margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.provider-links { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.cast-strip { display: flex; overflow-x: auto; padding: 10px 0; margin: 10px 0 25px; gap: 18px; scrollbar-width: thin; }
+.cast-strip a { flex: none; display: flex; flex-direction: column; gap: 4px; align-items: center; font-size: 14px; text-align: center; width: 136px; overflow-wrap: anywhere; }
+.cast-strip img,.cast-strip svg { width: 100px; height: 100px; border-radius: 50%; object-fit: cover; object-position: 50% 30%; margin-bottom: 8px; background: var(--panel); }
+.cast-strip svg { padding: 27px; color: var(--muted); }
+.cast-strip a:focus-visible { outline-offset: -1px; }
+.cast-strip a:hover strong { color: var(--mint); }
+.cast-strip small,.pagination span { color: var(--muted); }
+.artist { display: flex; align-items: center; gap: 28px; margin-bottom: 36px; }
+.artist img { width: 138px; border-radius: 16px; }
+.schedule input { width: 100%; display: block; min-width: 0; color: white; background: var(--bg); border: 1px solid var(--line); margin: 7px 0 16px; padding: 10px; border-radius: 8px; font-size: 15px; }
+.schedule .primary { margin-top: 20px; width: 100%; }
+.pagination { justify-content: center; }
+@media (max-width: 700px) {
+  .title-feature > div { padding: 128px 20px 24px; }
+  .title-feature > img { height: 290px; }
+  .title-feature::before { background: linear-gradient(0deg,var(--panel) calc(100% - 288px),#090d1499 calc(100% - 127px),transparent); }
+  .title-feature p { font-size: 14px; }
+  .providers dl > div { grid-template-columns: 1fr; gap: 0; font-size: 14px; }
+  .explore .actions { gap: 8px; }
+  .explore .actions > * { padding: 0 11px; font-size: 12px; }
+  .artist { align-items: start; gap: 16px; }
+  .artist img { width: 74px; }
+  .cast-strip a { width: 114px; }
+  .cast-strip img,.cast-strip svg { height: 86px; width: 86px; }
+}

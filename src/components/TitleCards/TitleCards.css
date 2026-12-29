@@ -52,3 +52,8 @@
 .card .log-action { margin-top: 6px; padding: 3px 0; }
 .card time { display: block; margin-top: 6px; color: var(--muted); font-size: 12px; }
 .card .diary-note { font-size: 13px; margin: 5px 0; white-space: pre-wrap; }
+
+.poster-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 7px; }
+.card .poster-tools .trailer { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 700; }
+.card .poster-tools .trailer:hover { color: var(--mint); }
+.card .poster-tools .log-action { margin: 0; }

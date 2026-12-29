@@ -4,6 +4,9 @@ import { toast } from 'react-toastify'
 import './Home.css'
 import './Personal.css'
 import MovieNight from './MovieNight'
+import Showdown from './Showdown'
+import Explore from './Explore'
+import VibeFinder from './VibeFinder'
 import { DiaryEditor, LibraryHeader } from './Diary'
 import { recommend } from '../../recommendations'
 import Navbar from '../../components/Navbar/Navbar'
@@ -72,18 +75,20 @@ export default function Home({ user }) {
   const navigate = useNavigate()
   const { state, pathname, search } = useLocation()
   const view = params.get('view') || ''
+  const exploring = ['title', 'person', 'search'].includes(view)
   const query = params.get('q') || ''
   const language = params.get('language') || ''
   const history = view === 'diary'
   const listOnly = view === 'list' || history
-  const [feeds, retry] = useFeeds(listOnly)
+  const [feeds, retry] = useFeeds(listOnly || exploring)
   const key = user && 'cineverse:list:' + user.uid
   const diaryKey = user && 'cineverse:diary:' + user.uid
   const [diary, setDiary] = useState(() => diaryKey ? readList(diaryKey).filter(item => Number.isFinite(item.watchedAt) && Math.abs(item.watchedAt) <= 8.64e15) : [])
   const [editing, setEditing] = useState(null)
   const [saved, setSaved] = useState(() => key ? readList(key) : [])
 
-  useEffect(() => { window.scrollTo(0, 0) }, [view])
+  const pageKey = exploring ? search : view
+  useEffect(() => { window.scrollTo(0, 0) }, [pageKey])
 
   useEffect(() => {
     if (key && state?.log) {
@@ -128,7 +133,7 @@ export default function Home({ user }) {
   }
 
   const visible = categories.filter(([id]) => {
-    if (listOnly) return false
+    if (listOnly || exploring) return false
     if (view === 'new') return ['movie/upcoming', 'movie/popular', 'tv/popular'].includes(id)
     if (view === 'tv' || view === 'movie') return id.startsWith(view + '/')
     return true
@@ -145,11 +150,11 @@ export default function Home({ user }) {
   }
   const all = [...catalogItems.values()]
   const options = [...new Set(all.map(item => item.language).filter(Boolean))].sort()
-  const grid = listOnly || ['search', 'languages'].includes(view)
+  const grid = listOnly || view === 'languages'
   const items = history ? diary : listOnly ? saved : view === 'languages'
     ? all.filter(item => !language || item.language === language)
-    : all.filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase()))
-  const heading = { search: 'Search results', languages: 'Browse by language' }[view]
+    : []
+  const heading = view === 'languages' ? 'Browse by language' : null
   const actions = { saved, onToggle: toggle, diary, onLog: log }
   const suggestions = !view && diary.some(entry => entry.score)
     ? recommend(all, { diary, saved }).filter(match => match.reason).slice(0, 12).map(match => match.item)
@@ -168,12 +173,15 @@ export default function Home({ user }) {
             <option value="">All languages</option>
             {options.map(code => <option key={code} value={code}>{languages.of(code)}</option>)}
           </select>}
-          {view === 'night' ? <MovieNight titles={all} loading={loading} {...actions} /> :
+          {exploring ? <Explore key={search} view={view} fallback={[...spotlight, ...picks, ...saved, ...Object.values(feeds).flatMap(row => row || [])]} {...actions} /> :
+            view === 'finder' ? <VibeFinder titles={all} {...actions} /> :
+            view === 'showdown' ? <Showdown titles={all} loading={loading} user={user} {...actions} /> :
+            view === 'night' ? <MovieNight titles={all} loading={loading} user={user} {...actions} /> :
             grid ? <TitleCards title={heading} titles={items} history={history} grid {...actions} /> :
             rows.map(([label, titles]) => <TitleCards key={label} title={label} titles={titles} trending={label === 'Trending now'} {...actions} />)}
           {loading && <p role="status">Loading titles…</p>}
           {grid && !loading && !items.length && <p>{history ? 'Use the star on a title to start your watch diary.' : listOnly ? 'Bookmark a movie or show to see it here.' : 'No matching titles.'}</p>}
-          {!grid && <div className="actions">
+          {!grid && !exploring && view !== 'showdown' && <div className="actions">
             <Link className="secondary" to="?view=languages">Browse by language</Link>
             {view !== 'new' && <Link className="secondary" to="?view=new">New &amp; popular</Link>}
           </div>}

@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Bookmark, ChevronDown, LogOut, WandSparkles, Search, X } from 'lucide-react'
+import { Bookmark, ChevronDown, LogOut, WandSparkles, Sparkles, Swords, Search, X } from 'lucide-react'
 import { toast } from 'react-toastify'
 import { logout, authError } from '../../firebase'
 import Brand from '../Brand'
 import './Navbar.css'
 
 const sections = [
-  ['', 'Discover'], ['movie', 'Movies'], ['tv', 'TV Shows'], ['night', 'Movie night'], ['list', 'Library'],
+  ['', 'Discover'], ['movie', 'Movies'], ['tv', 'TV Shows'], ['finder', 'Vibe finder'], ['night', 'Movie night'], ['showdown', 'Showdown'], ['list', 'Library'],
 ]
 
 function Account({ user }) {
@@ -47,12 +47,12 @@ export default function Navbar({ view, query, user, onSearch }) {
         <nav className="sections">
           {sections.map(([key, label]) => <Link key={key} aria-label={label} aria-current={(view === key || (view === 'diary' && key === 'list')) ? 'page' : undefined}
             to={key === 'list' ? '/home?view=list' : key ? base + '?view=' + key : base}>
-            {key === 'night' && <WandSparkles size={16} color="var(--mint)" />}{key === 'list' && <Bookmark size={16} />}{label}</Link>)}
+            {key === 'finder' && <Sparkles size={16} color="var(--mint)" />}{key === 'showdown' && <Swords size={16} />}{key === 'night' && <WandSparkles size={16} color="var(--mint)" />}{key === 'list' && <Bookmark size={16} />}{label}</Link>)}
         </nav>
         <div className="nav-tools">
           <label className={'search-box' + (view === 'search' ? ' searching' : '')}>
             <Search size={18} />
-            <input type="search" aria-label="Search titles" placeholder="Search titles..." value={query}
+            <input type="search" aria-label="Search titles and people" maxLength={100} placeholder="Titles, actors, directors…" value={query}
               onChange={event => onSearch(event.target.value)}
               onKeyDown={event => { if (event.key === 'Escape') onSearch('') }} />
             {query && <button aria-label="Clear search" onClick={() => onSearch('')}><X size={16} /></button>}
