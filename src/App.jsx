@@ -19,7 +19,7 @@ function App() {
 
   if (user === undefined) return <p className="status" role="status">Loading…</p>
   const login = <Navigate to="/login" replace state={{ from: pathname + search }} />
-  const redirectHome = user || ['list', 'diary'].includes(new URLSearchParams(search).get('view'))
+  const redirectHome = user || ['list', 'diary', 'profile', 'admin'].includes(new URLSearchParams(search).get('view'))
   const home = <Navigate to={'/home' + search} replace />
   const from = /^\/(home|player\/\d+)(\?|$)/.test(state?.from) ? state.from : '/home'
 

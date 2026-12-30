@@ -118,6 +118,32 @@
   font-family: var(--display);
 }
 
+.party-live-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.party-live-dot::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.party-live-dot.online {
+  color: var(--mint);
+}
+
+.party-live-dot.online::before {
+  background: var(--mint);
+  box-shadow: 0 0 8px var(--mint);
+}
+
 .party-small-btn {
   min-height: 36px !important;
   padding: 0 13px !important;

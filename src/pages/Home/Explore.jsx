@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, ArrowUpRight, Bookmark, CalendarClock, Check, ChevronLeft, ChevronRight, Globe2, Play, Star, UserRound } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, Bookmark, CalendarClock, Check, ChevronLeft, ChevronRight, Globe2, Play, Star, UserRound, X } from 'lucide-react'
+import { toast } from 'react-toastify'
 import { catalog, playerUrl } from '../../catalog'
 import { beamcubeUrl } from '../../beamcube'
 import { providerUrl } from '../../platforms'
@@ -81,16 +82,20 @@ function Providers({ regions, region, onRegionChange, titleName, homepage }) {
   )
 }
 
-function Title({ details, actions }) {
+function Title({ details, actions, hasAccess }) {
   const { pathname, search } = useLocation()
   const [planning, setPlanning] = useState(false)
   const [taps, setTaps] = useState(0)
+  const [playerOpen, setPlayerOpen] = useState(false)
+  const [season, setSeason] = useState(1)
+  const [episode, setEpisode] = useState(1)
+  const playerRef = useRef(null)
   const [region, setRegion] = useState(() => {
     try { return localStorage.getItem('cineverse:region') || 'IN' } catch { return 'IN' }
   })
   const { item, minutes, seasons, cast, regions, backdrop, homepage } = details
   const url = playerUrl(item)
-  const externalUrl = beamcubeUrl(item)
+  const embedUrl = beamcubeUrl({ ...item, season, episode })
   const saved = actions.saved.some(entry => playerUrl(entry) === url)
   const watched = actions.diary.find(entry => playerUrl(entry) === url)
   const listing = regions[region]
@@ -108,15 +113,25 @@ function Title({ details, actions }) {
       if (topProviders.length >= 4) break
     }
   }
+  useEffect(() => {
+    if (playerOpen) playerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [playerOpen])
   function handleRegionChange(nextRegion) {
     setRegion(nextRegion)
     try { localStorage.setItem('cineverse:region', nextRegion) } catch { /* Session only. */ }
   }
   function handleSecretTap() {
     const next = taps + 1
-    if (next >= 3 && externalUrl) {
+    if (next >= 3) {
       setTaps(0)
-      window.open(externalUrl, '_blank', 'noopener,noreferrer')
+      if (!hasAccess) {
+        toast.info('Enter the code first')
+        return
+      }
+      if (embedUrl) {
+        setPlayerOpen(true)
+        if (playerOpen) playerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      }
     } else {
       setTaps(next)
     }
@@ -161,6 +176,66 @@ function Title({ details, actions }) {
           )}
         </div>
       </article>
+      {playerOpen && embedUrl && (
+        <section ref={playerRef} className="inline-player" aria-label={item.name + ' player'}>
+          <div className="inline-player-bar">
+            <strong>{item.name}</strong>
+            <div className="inline-player-controls">
+              {item.type === 'tv' && (
+                <>
+                  <label>
+                    <span>Season</span>
+                    {seasons > 0 ? (
+                      <select
+                        aria-label="Season"
+                        value={season}
+                        onChange={event => {
+                          setSeason(Number(event.target.value))
+                          setEpisode(1)
+                        }}
+                      >
+                        {Array.from({ length: seasons }, (_, index) => index + 1).map(num => (
+                          <option key={num} value={num}>{num}</option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        type="number"
+                        aria-label="Season"
+                        min="1"
+                        value={season}
+                        onChange={event => setSeason(Math.max(1, Number(event.target.value) || 1))}
+                      />
+                    )}
+                  </label>
+                  <label>
+                    <span>Episode</span>
+                    <input
+                      type="number"
+                      aria-label="Episode"
+                      min="1"
+                      value={episode}
+                      onChange={event => setEpisode(Math.max(1, Number(event.target.value) || 1))}
+                    />
+                  </label>
+                </>
+              )}
+              <button type="button" className="secondary" aria-label="Close player" onClick={() => setPlayerOpen(false)}>
+                <X size={16} /> Close
+              </button>
+            </div>
+          </div>
+          <div className="inline-player-frame">
+            <iframe
+              key={embedUrl}
+              src={embedUrl}
+              title={item.name}
+              allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+              allowFullScreen
+            />
+          </div>
+        </section>
+      )}
       <Providers regions={regions} region={region} onRegionChange={handleRegionChange} titleName={item.name} homepage={homepage} />
       {cast.length > 0 && <><h2>Explore the cast</h2><People people={cast} /></>}
       {planning && <Screening item={item} minutes={minutes} onClose={() => setPlanning(false)} />}
@@ -207,7 +282,7 @@ function Search({ data, page, query, setPage, actions }) {
   )
 }
 
-export default function Explore({ view, fallback, ...actions }) {
+export default function Explore({ view, fallback, hasAccess, ...actions }) {
   const [params, setParams] = useSearchParams()
   const { state } = useLocation()
   const navigate = useNavigate()
@@ -244,7 +319,7 @@ export default function Explore({ view, fallback, ...actions }) {
         data === undefined ? <p role="status">{searching ? 'Searching…' : 'Loading details…'}</p> :
           searching ? <Search data={data || { titles: cached }} query={query} page={page} actions={actions}
             setPage={number => setParams({ view, q: query, page: number })} /> :
-            view === 'title' && (data || cachedTitle) ? <Title key={type + id} details={data || { item: cachedTitle, cast: [], regions: {}, backdrop: cachedTitle.image }} actions={actions} /> :
+            view === 'title' && (data || cachedTitle) ? <Title key={type + id} details={data || { item: cachedTitle, cast: [], regions: {}, backdrop: cachedTitle.image }} actions={actions} hasAccess={hasAccess} /> :
               data && <Artist data={data} actions={actions} />}
     </section>
   )

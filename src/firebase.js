@@ -18,7 +18,7 @@ const config = emulated ? {
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 }
 
-const app = config.apiKey && config.projectId && config.appId ? initializeApp(config) : null
+export const app = config.apiKey && config.projectId && config.appId ? initializeApp(config) : null
 export const auth = app && getAuth(app)
 if (auth && emulated) connectAuthEmulator(auth, 'http://127.0.0.1:9099')
 

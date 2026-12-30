@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Bookmark, ChevronDown, LogOut, WandSparkles, Sparkles, Swords, Search, X } from 'lucide-react'
+import { Bookmark, ChevronDown, KeyRound, LogOut, ShieldCheck, WandSparkles, Sparkles, Swords, Search, X } from 'lucide-react'
 import { toast } from 'react-toastify'
 import { logout, authError } from '../../firebase'
+import { isAdmin } from '../../accessCodes'
 import Brand from '../Brand'
 import './Navbar.css'
 
@@ -13,6 +14,7 @@ const sections = [
 function Account({ user }) {
   const [open, setOpen] = useState(false)
   const menu = useRef(null)
+  const admin = isAdmin(user)
   useEffect(() => {
     function outside(event) {
       if (!menu.current?.contains(event.target)) setOpen(false)
@@ -30,6 +32,14 @@ function Account({ user }) {
       {open && <div className="dropdown">
         <strong>{user.displayName || 'My account'}</strong>
         <span>{user.email}</span>
+        <Link to="/home?view=profile" onClick={() => setOpen(false)}>
+          <KeyRound size={16} /> Profile &amp; Code
+        </Link>
+        {admin && (
+          <Link to="/home?view=admin" onClick={() => setOpen(false)}>
+            <ShieldCheck size={16} /> Admin Dashboard
+          </Link>
+        )}
         <button onClick={() => logout().catch(error => toast.error(authError(error)))}>
           <LogOut size={16} /> Sign out
         </button>

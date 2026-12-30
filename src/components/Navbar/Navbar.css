@@ -1,5 +1,5 @@
 .masthead { position: sticky; top: 0; background: #090d14f5; backdrop-filter: blur(16px); z-index: 5; }
-.navbar, .sections, .sections a, .nav-tools, .search-box, .account-button, .dropdown button {
+.navbar, .sections, .sections a, .nav-tools, .search-box, .account-button, .dropdown button, .dropdown a {
   display: flex;
   align-items: center;
 }
@@ -21,8 +21,8 @@
 .account-button span { background: var(--mint); color: var(--bg); border-radius: 50%; width: 38px; height: 38px; font-weight: 800; display: grid; place-items: center; }
 .dropdown { position: absolute; right: 0; top: 48px; background: var(--panel); border: 1px solid var(--line); padding: 20px; border-radius: 16px; width: min(290px, 90vw); overflow-wrap: anywhere; box-shadow: 0 10px 40px #0008; }
 .dropdown span { display: block; color: var(--muted); font-size: 14px; }
-.dropdown button { gap: 10px; margin-top: 16px; border-top: 1px solid var(--line); padding-top: 14px; width: 100%; }
-.dropdown button:hover { color: var(--mint); }
+.dropdown button, .dropdown a { gap: 10px; margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px; width: 100%; font-size: 14px; font-weight: 700; }
+.dropdown button:hover, .dropdown a:hover { color: var(--mint); }
 @media (max-width: 1210px) {
   .navbar { flex-wrap: wrap; gap: 6px; padding: 16px 0 12px; }
   .sections { order: 3; width: 100%; overflow-x: auto; scrollbar-width: none; gap: 24px; font-size: 13px; }

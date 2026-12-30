@@ -159,6 +159,7 @@ export async function serveParty(req, res) {
       res.setHeader('Content-Type', 'text/event-stream')
       res.setHeader('Cache-Control', 'no-cache, no-transform')
       res.setHeader('Connection', 'keep-alive')
+      res.flushHeaders?.()
 
       const client = { res, memberId }
       room.clients.add(client)

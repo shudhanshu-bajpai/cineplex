@@ -1,11 +1,15 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isAdmin() {
+      return request.auth != null && request.auth.token.email == 'admin@gmail.com';
+    }
+
     match /users/{uid} {
       function owner() {
         return request.auth != null && request.auth.uid == uid;
       }
-      allow get: if owner();
+      allow get: if owner() || isAdmin();
       allow create: if owner()
         && request.resource.data.keys().hasOnly(['uid', 'name', 'email', 'authProvider'])
         && request.resource.data.uid == uid
@@ -14,6 +18,32 @@ service cloud.firestore {
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0
         && request.resource.data.name.size() <= 80;
+    }
+
+    match /accessCodes/{code} {
+      allow get: if request.auth != null;
+      allow list, create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        request.auth != null
+        && resource.data.revoked == false
+        && resource.data.claimedByUid == null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimedByUid', 'claimedByName', 'claimedByEmail', 'claimedAt'])
+        && request.resource.data.claimedByUid == request.auth.uid
+      );
+    }
+
+    match /accessRedemptions/{uid} {
+      allow get: if request.auth != null && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource.data.uid == uid
+        && request.resource.data.code is string
+        && exists(/databases/$(database)/documents/accessCodes/$(request.resource.data.code))
+        && (
+          get(/databases/$(database)/documents/accessCodes/$(request.resource.data.code)).data.claimedByUid == null
+          || get(/databases/$(database)/documents/accessCodes/$(request.resource.data.code)).data.claimedByUid == uid
+        );
     }
   }
 }

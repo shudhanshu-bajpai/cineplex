@@ -22,26 +22,6 @@ function getTabMemberId() {
   }
 }
 
-let ytApiPromise
-function loadYouTubeApi() {
-  if (typeof window === 'undefined') return Promise.resolve(null)
-  if (window.YT?.Player) return Promise.resolve(window.YT)
-  if (!ytApiPromise) {
-    ytApiPromise = new Promise(resolve => {
-      const prev = window.onYouTubeIframeAPIReady
-      window.onYouTubeIframeAPIReady = () => {
-        prev?.()
-        resolve(window.YT)
-      }
-      const script = document.createElement('script')
-      script.src = 'https://www.youtube.com/iframe_api'
-      script.async = true
-      document.head.appendChild(script)
-    })
-  }
-  return ytApiPromise
-}
-
 async function postParty(payload) {
   const response = await fetch('/api/party', {
     method: 'POST',
@@ -51,6 +31,24 @@ async function postParty(payload) {
   const data = await response.json().catch(() => ({}))
   if (!response.ok) throw new Error(data.error || 'Watch party request failed')
   return data
+}
+
+function sendYtCommand(iframe, func, args = []) {
+  try {
+    iframe?.contentWindow?.postMessage(
+      JSON.stringify({ event: 'command', func, args }),
+      'https://www.youtube.com',
+    )
+  } catch {
+    // Ignore cross-origin frame readiness errors
+  }
+}
+
+function livePosition(playback) {
+  if (!playback) return 0
+  const base = Number(playback.position) || 0
+  if (!playback.playing || !playback.updatedAt) return base
+  return base + Math.max(0, (Date.now() - playback.updatedAt) / 1000)
 }
 
 function formatClock(timestamp) {
@@ -66,23 +64,26 @@ function formatDuration(sec) {
 
 export default function WatchParty({ user, roomCode, initialTitle, titles, onRoomChange }) {
   const memberId = useMemo(getTabMemberId, [])
-  const defaultName = user?.displayName || user?.email?.split('@')[0] || (() => {
+  const initialName = useMemo(() => {
+    if (user?.displayName) return user.displayName
+    if (user?.email) return user.email.split('@')[0]
     try { return localStorage.getItem('cineverse:party:name') || '' } catch { return '' }
-  })()
+  }, [user])
 
-  const [displayName, setDisplayName] = useState(defaultName)
+  const [displayName, setDisplayName] = useState(initialName)
+  const [joinedName, setJoinedName] = useState('')
   const [joinInput, setJoinInput] = useState(roomCode || '')
   const [room, setRoom] = useState(null)
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
   const [chatText, setChatText] = useState('')
   const [error, setError] = useState('')
-  const [playerReady, setPlayerReady] = useState(false)
+  const [connected, setConnected] = useState(false)
+  const [clockPos, setClockPos] = useState(0)
 
-  const playerHostRef = useRef(null)
-  const ytPlayerRef = useRef(null)
+  const iframeRef = useRef(null)
   const chatEndRef = useRef(null)
-  const latestPlaybackRef = useRef(null)
+  const autoJoinedRef = useRef(false)
 
   const saveName = name => {
     try { localStorage.setItem('cineverse:party:name', name) } catch { /* ignore */ }
@@ -90,28 +91,22 @@ export default function WatchParty({ user, roomCode, initialTitle, titles, onRoo
 
   const syncLocalPlayer = useCallback(playback => {
     if (!playback) return
-    latestPlaybackRef.current = playback
-    const player = ytPlayerRef.current
-    if (!player || typeof player.seekTo !== 'function') return
-    const elapsed = playback.playing ? Math.max(0, (Date.now() - playback.updatedAt) / 1000) : 0
-    const target = Math.max(0, (playback.position || 0) + elapsed)
-    const current = typeof player.getCurrentTime === 'function' ? player.getCurrentTime() : 0
-    if (Math.abs(current - target) > 1.8) {
-      player.seekTo(target, true)
-    }
-    if (playback.playing) player.playVideo?.()
-    else player.pauseVideo?.()
+    const target = livePosition(playback)
+    setClockPos(target)
+    const frame = iframeRef.current
+    if (!frame) return
+    sendYtCommand(frame, 'seekTo', [Math.floor(target), true])
+    sendYtCommand(frame, playback.playing ? 'playVideo' : 'pauseVideo')
   }, [])
 
-  // Fetch YouTube video key for a title
   async function attachVideoKey(title) {
     if (!title) return null
     if (title.videoKey) return title
     try {
       const data = await catalog({ id: title.id, type: title.type })
-      return { ...title, videoKey: data?.video?.key || null }
+      return { ...title, videoKey: data?.video?.key || title.key || null }
     } catch {
-      return title
+      return { ...title, videoKey: title.key || null }
     }
   }
 
@@ -128,7 +123,9 @@ export default function WatchParty({ user, roomCode, initialTitle, titles, onRoo
         name,
         title: prepared,
       })
+      setJoinedName(name)
       setRoom(created)
+      setClockPos(livePosition(created.playback))
       onRoomChange(created.code)
       toast.success(`Watch party ${created.code} created!`)
     } catch (err) {
@@ -138,13 +135,13 @@ export default function WatchParty({ user, roomCode, initialTitle, titles, onRoo
     }
   }
 
-  const handleJoin = useCallback(async codeToJoin => {
+  const handleJoin = useCallback(async (codeToJoin, explicitName) => {
     const code = String(codeToJoin || joinInput).trim().toUpperCase()
     if (code.length !== 6) {
       setError('Enter a valid 6-character room code.')
       return
     }
-    const name = displayName.trim() || 'Guest'
+    const name = (explicitName ?? displayName).trim() || 'Guest'
     saveName(name)
     setBusy(true)
     setError('')
@@ -155,7 +152,9 @@ export default function WatchParty({ user, roomCode, initialTitle, titles, onRoo
         memberId,
         name,
       })
+      setJoinedName(name)
       setRoom(joined)
+      setClockPos(livePosition(joined.playback))
       onRoomChange(joined.code)
     } catch (err) {
       setError(err.message)
@@ -164,24 +163,30 @@ export default function WatchParty({ user, roomCode, initialTitle, titles, onRoo
     }
   }, [displayName, joinInput, memberId, onRoomChange])
 
-  // Auto-join if opened via invite link (?view=night&room=CODE)
+  // Auto-join ONCE when arriving via an invite link and a display name is already known
   useEffect(() => {
-    if (!roomCode || room?.code === roomCode) return
+    if (!roomCode || room || autoJoinedRef.current) return
     setJoinInput(roomCode)
-    if (displayName.trim()) {
-      handleJoin(roomCode)
+    if (initialName.trim()) {
+      autoJoinedRef.current = true
+      handleJoin(roomCode, initialName)
     }
-  }, [roomCode, room?.code, displayName, handleJoin])
+  }, [roomCode, room, initialName, handleJoin])
 
-  // Connect SSE stream when inside a room
+  // Connect SSE stream (+ fallback polling if SSE drops)
   useEffect(() => {
     if (!room?.code) return
-    const name = encodeURIComponent(displayName.trim() || 'Guest')
-    const url = `/api/party?room=${room.code}&stream=1&memberId=${encodeURIComponent(memberId)}&name=${name}`
+    const activeCode = room.code
+    const activeName = encodeURIComponent(joinedName || 'Guest')
+    const url = `/api/party?room=${activeCode}&stream=1&memberId=${encodeURIComponent(memberId)}&name=${activeName}`
     const source = new EventSource(url)
+
+    source.onopen = () => setConnected(true)
+    source.onerror = () => setConnected(false)
 
     source.addEventListener('state', event => {
       const data = JSON.parse(event.data)
+      setConnected(true)
       setRoom(data)
       syncLocalPlayer(data.playback)
     })
@@ -208,50 +213,22 @@ export default function WatchParty({ user, roomCode, initialTitle, titles, onRoo
       syncLocalPlayer(playback)
     })
 
-    return () => source.close()
-  }, [room?.code, memberId, displayName, syncLocalPlayer])
-
-  // Initialize / update YouTube IFrame Player whenever videoKey changes
-  const videoKey = room?.title?.videoKey || null
-  useEffect(() => {
-    if (!videoKey || !playerHostRef.current) {
-      setPlayerReady(false)
-      return
-    }
-    let cancelled = false
-    setPlayerReady(false)
-
-    loadYouTubeApi().then(YT => {
-      if (cancelled || !YT?.Player || !playerHostRef.current) return
-      if (ytPlayerRef.current) {
-        try { ytPlayerRef.current.destroy() } catch { /* ignore */ }
-        ytPlayerRef.current = null
-      }
-      ytPlayerRef.current = new YT.Player(playerHostRef.current, {
-        videoId: videoKey,
-        playerVars: {
-          rel: 0,
-          modestbranding: 1,
-          playsinline: 1,
-        },
-        events: {
-          onReady: () => {
-            if (cancelled) return
-            setPlayerReady(true)
-            syncLocalPlayer(latestPlaybackRef.current)
-          },
-        },
-      })
-    })
-
     return () => {
-      cancelled = true
-      if (ytPlayerRef.current) {
-        try { ytPlayerRef.current.destroy() } catch { /* ignore */ }
-        ytPlayerRef.current = null
-      }
+      setConnected(false)
+      source.close()
     }
-  }, [videoKey, syncLocalPlayer])
+  }, [room?.code, memberId, joinedName, syncLocalPlayer])
+
+  // Tick displayed room playback timer while playing
+  useEffect(() => {
+    if (!room?.playback) return
+    setClockPos(livePosition(room.playback))
+    if (!room.playback.playing) return
+    const timer = setInterval(() => {
+      setClockPos(livePosition(room.playback))
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [room?.playback])
 
   // Auto-scroll chat to latest message
   useEffect(() => {
@@ -260,19 +237,20 @@ export default function WatchParty({ user, roomCode, initialTitle, titles, onRoo
 
   async function sendPlayback(playing, positionOverride) {
     if (!room) return
-    const player = ytPlayerRef.current
-    const current = typeof positionOverride === 'number'
-      ? positionOverride
-      : (typeof player?.getCurrentTime === 'function' ? player.getCurrentTime() : room.playback?.position || 0)
+    const position = typeof positionOverride === 'number'
+      ? Math.max(0, positionOverride)
+      : livePosition(room.playback)
     try {
-      await postParty({
+      const next = await postParty({
         action: 'playback',
         room: room.code,
         memberId,
-        name: displayName.trim() || 'Guest',
+        name: joinedName || displayName.trim() || 'Guest',
         playing,
-        position: Math.max(0, current),
+        position,
       })
+      setRoom(current => current ? { ...current, playback: next } : current)
+      syncLocalPlayer(next)
     } catch (err) {
       toast.error(err.message)
     }
@@ -284,13 +262,15 @@ export default function WatchParty({ user, roomCode, initialTitle, titles, onRoo
     setBusy(true)
     try {
       const prepared = await attachVideoKey(picked)
-      await postParty({
+      const updated = await postParty({
         action: 'title',
         room: room.code,
         memberId,
-        name: displayName.trim() || 'Guest',
+        name: joinedName || displayName.trim() || 'Guest',
         title: prepared,
       })
+      setRoom(updated)
+      setClockPos(0)
     } catch (err) {
       toast.error(err.message)
     } finally {
@@ -304,12 +284,16 @@ export default function WatchParty({ user, roomCode, initialTitle, titles, onRoo
     if (!text || !room) return
     if (overrideText === undefined) setChatText('')
     try {
-      await postParty({
+      const sent = await postParty({
         action: 'chat',
         room: room.code,
         memberId,
-        name: displayName.trim() || 'Guest',
+        name: joinedName || displayName.trim() || 'Guest',
         text,
+      })
+      setRoom(current => {
+        if (!current || current.messages.some(m => m.id === sent.id)) return current
+        return { ...current, messages: [...current.messages, sent] }
       })
     } catch (err) {
       toast.error(err.message)
@@ -322,7 +306,7 @@ export default function WatchParty({ user, roomCode, initialTitle, titles, onRoo
         action: 'leave',
         room: room.code,
         memberId,
-        name: displayName.trim() || 'Guest',
+        name: joinedName || displayName.trim() || 'Guest',
       }).catch(() => {})
     }
     setRoom(null)
@@ -331,7 +315,7 @@ export default function WatchParty({ user, roomCode, initialTitle, titles, onRoo
 
   function handleCopyInvite() {
     if (!room) return
-    const invite = `${window.location.origin}${window.location.pathname}?view=night&room=${room.code}`
+    const invite = `${window.location.origin}/?view=night&room=${room.code}`
     navigator.clipboard?.writeText(invite).then(() => {
       setCopied(true)
       toast.success('Invite link copied!')
@@ -393,6 +377,9 @@ export default function WatchParty({ user, roomCode, initialTitle, titles, onRoo
 
   const currentTitle = room.title
   const playback = room.playback || { playing: false, position: 0 }
+  const embedSrc = currentTitle?.videoKey
+    ? `https://www.youtube.com/embed/${currentTitle.videoKey}?enablejsapi=1&rel=0&modestbranding=1&playsinline=1&origin=${encodeURIComponent(window.location.origin)}`
+    : null
 
   return (
     <section className="watch-party">
@@ -401,6 +388,9 @@ export default function WatchParty({ user, roomCode, initialTitle, titles, onRoo
           <span className="party-code-badge">Room <strong>{room.code}</strong></span>
           <span className="party-count-badge">
             <Users size={15} /> {room.members.length} watching
+          </span>
+          <span className={'party-live-dot' + (connected ? ' online' : '')}>
+            {connected ? 'Live' : 'Connecting…'}
           </span>
           <button type="button" className="secondary party-small-btn" onClick={handleCopyInvite}>
             {copied ? <Check size={15} /> : <Copy size={15} />}
@@ -416,8 +406,16 @@ export default function WatchParty({ user, roomCode, initialTitle, titles, onRoo
       <div className="party-stage">
         <div className="party-screen-col">
           <div className="party-video-shell">
-            {currentTitle?.videoKey ? (
-              <div ref={playerHostRef} className="party-yt-mount" />
+            {embedSrc ? (
+              <iframe
+                ref={iframeRef}
+                key={embedSrc}
+                src={embedSrc}
+                title={currentTitle.name}
+                allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                allowFullScreen
+                onLoad={() => syncLocalPlayer(playback)}
+              />
             ) : (
               <div className="party-no-video">
                 <Film size={32} />
@@ -431,7 +429,7 @@ export default function WatchParty({ user, roomCode, initialTitle, titles, onRoo
               <button
                 type="button"
                 className="primary party-small-btn"
-                disabled={!playerReady}
+                disabled={!embedSrc}
                 onClick={() => sendPlayback(!playback.playing)}
               >
                 {playback.playing ? <Pause size={15} /> : <Play size={15} fill="currentColor" />}
@@ -440,29 +438,23 @@ export default function WatchParty({ user, roomCode, initialTitle, titles, onRoo
               <button
                 type="button"
                 className="secondary party-small-btn"
-                disabled={!playerReady}
-                onClick={() => {
-                  const pos = ytPlayerRef.current?.getCurrentTime?.() || playback.position || 0
-                  sendPlayback(playback.playing, Math.max(0, pos - 10))
-                }}
+                disabled={!embedSrc}
+                onClick={() => sendPlayback(playback.playing, Math.max(0, clockPos - 10))}
               >
                 <RotateCcw size={14} /> -10s
               </button>
               <button
                 type="button"
                 className="secondary party-small-btn"
-                disabled={!playerReady}
-                onClick={() => {
-                  const pos = ytPlayerRef.current?.getCurrentTime?.() || playback.position || 0
-                  sendPlayback(playback.playing, pos + 10)
-                }}
+                disabled={!embedSrc}
+                onClick={() => sendPlayback(playback.playing, clockPos + 10)}
               >
                 <SkipForward size={14} /> +10s
               </button>
               <button
                 type="button"
                 className="secondary party-small-btn"
-                disabled={!playerReady}
+                disabled={!embedSrc}
                 onClick={() => syncLocalPlayer(playback)}
               >
                 <RefreshCw size={14} /> Sync
@@ -470,7 +462,7 @@ export default function WatchParty({ user, roomCode, initialTitle, titles, onRoo
             </div>
 
             <span className="party-sync-status">
-              {playback.playing ? 'Playing' : 'Paused'} · {formatDuration(playback.position)}
+              {playback.playing ? 'Playing' : 'Paused'} · {formatDuration(clockPos)}
               {playback.by ? ` · by ${playback.by}` : ''}
             </span>
           </div>
