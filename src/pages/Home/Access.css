@@ -501,6 +501,8 @@
   font-size: 12px;
   border-radius: 7px;
 }
+.profile-library-body { padding-top: 18px; }
+.profile-library-body .row { margin-bottom: 0; }
 
 @media (max-width: 860px) {
   .profile-grid { grid-template-columns: 1fr; }

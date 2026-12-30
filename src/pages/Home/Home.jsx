@@ -4,13 +4,19 @@ import { toast } from 'react-toastify'
 import './Home.css'
 import './Personal.css'
 import MovieNight from './MovieNight'
-import Showdown from './Showdown'
 import Explore from './Explore'
 import VibeFinder from './VibeFinder'
 import Profile from './Profile'
 import AdminDashboard from './AdminDashboard'
-import { DiaryEditor, LibraryHeader } from './Diary'
+import { DiaryEditor } from './Diary'
 import { fetchUserAccess } from '../../accessCodes'
+import {
+  addWatchlistItem,
+  deleteDiaryEntry,
+  fetchLibrary,
+  removeWatchlistItem,
+  upsertDiaryEntry,
+} from '../../supabase'
 import { recommend } from '../../recommendations'
 import Navbar from '../../components/Navbar/Navbar'
 import TitleCards from '../../components/TitleCards/TitleCards'
@@ -79,12 +85,11 @@ export default function Home({ user }) {
   const { state, pathname, search } = useLocation()
   const view = params.get('view') || ''
   const exploring = ['title', 'person', 'search'].includes(view)
-  const accountView = view === 'profile' || view === 'admin'
+  const profileView = view === 'profile' || view === 'list' || view === 'diary'
+  const accountView = profileView || view === 'admin'
   const query = params.get('q') || ''
   const language = params.get('language') || ''
-  const history = view === 'diary'
-  const listOnly = view === 'list' || history
-  const [feeds, retry] = useFeeds(listOnly || exploring || accountView)
+  const [feeds, retry] = useFeeds(exploring || accountView)
   const key = user && 'cineverse:list:' + user.uid
   const diaryKey = user && 'cineverse:diary:' + user.uid
   const [diary, setDiary] = useState(() => diaryKey ? readList(diaryKey).filter(item => Number.isFinite(item.watchedAt) && Math.abs(item.watchedAt) <= 8.64e15) : [])
@@ -102,6 +107,19 @@ export default function Home({ user }) {
 
   useEffect(() => { refreshAccess() }, [refreshAccess])
 
+  useEffect(() => {
+    if (!user?.uid) return
+    let active = true
+    fetchLibrary(user.uid).then(({ saved: remoteSaved, diary: remoteDiary }) => {
+      if (!active) return
+      setSaved(remoteSaved)
+      setDiary(remoteDiary)
+      if (key) storeList(key, remoteSaved)
+      if (diaryKey) storeList(diaryKey, remoteDiary)
+    }).catch(() => {})
+    return () => { active = false }
+  }, [user?.uid, key, diaryKey])
+
   const pageKey = exploring ? search : view
   useEffect(() => { window.scrollTo(0, 0) }, [pageKey])
 
@@ -115,9 +133,10 @@ export default function Home({ user }) {
       const next = [item, ...readList(key).filter(entry => playerUrl(entry) !== playerUrl(item))]
       storeList(key, next)
       setSaved(next)
+      addWatchlistItem(user.uid, item).catch(() => {})
       navigate(pathname + search, { replace: true, state: null })
     }
-  }, [key, state, pathname, search, navigate])
+  }, [key, state, pathname, search, navigate, user?.uid])
 
   function log(item) {
     if (!user) {
@@ -128,11 +147,14 @@ export default function Home({ user }) {
   }
 
   function saveEntry(entry) {
-    const remaining = diary.filter(record => playerUrl(record) !== playerUrl(editing))
+    const target = editing
+    const remaining = diary.filter(record => playerUrl(record) !== playerUrl(target))
     const next = entry ? [entry, ...remaining].sort((a, b) => b.watchedAt - a.watchedAt) : remaining
     storeList(diaryKey, next)
     setDiary(next)
     setEditing(null)
+    const sync = entry ? upsertDiaryEntry(user.uid, entry) : deleteDiaryEntry(user.uid, target)
+    sync.catch(() => toast.warning('Could not sync diary change to Supabase.'))
     toast.success(entry ? 'Saved to your watch diary' : 'Removed from diary')
   }
 
@@ -142,13 +164,17 @@ export default function Home({ user }) {
       return
     }
     const remaining = saved.filter(entry => playerUrl(entry) !== playerUrl(item))
-    const next = remaining.length === saved.length ? [bookmark(item), ...saved] : remaining
+    const adding = remaining.length === saved.length
+    const bookmarked = bookmark(item)
+    const next = adding ? [bookmarked, ...saved] : remaining
     setSaved(next)
     storeList(key, next)
+    const sync = adding ? addWatchlistItem(user.uid, bookmarked) : removeWatchlistItem(user.uid, item)
+    sync.catch(() => toast.warning('Could not sync watchlist change to Supabase.'))
   }
 
   const visible = categories.filter(([id]) => {
-    if (listOnly || exploring || accountView) return false
+    if (exploring || accountView) return false
     if (view === 'new') return ['movie/upcoming', 'movie/popular', 'tv/popular'].includes(id)
     if (view === 'tv' || view === 'movie') return id.startsWith(view + '/')
     return true
@@ -165,11 +191,11 @@ export default function Home({ user }) {
   }
   const all = [...catalogItems.values()]
   const options = [...new Set(all.map(item => item.language).filter(Boolean))].sort()
-  const grid = listOnly || view === 'languages'
-  const items = history ? diary : listOnly ? saved : view === 'languages'
+  const grid = view === 'languages'
+  const items = grid
     ? all.filter(item => !language || item.language === language)
     : []
-  const heading = view === 'languages' ? 'Browse by language' : null
+  const heading = grid ? 'Browse by language' : null
   const actions = { saved, onToggle: toggle, diary, onLog: log }
   const suggestions = !view && diary.some(entry => entry.score)
     ? recommend(all, { diary, saved }).filter(match => match.reason).slice(0, 12).map(match => match.item)
@@ -182,23 +208,21 @@ export default function Home({ user }) {
         {!view && <Spotlight {...actions} />}
         <div className="catalog">
           {failed && <p className="notice">Some titles are unavailable. <button onClick={retry}>Retry</button></p>}
-          {listOnly && <LibraryHeader diary={diary} saved={saved} history={history} />}
           {suggestions.length > 0 && <TitleCards title="Picked for you" titles={suggestions} {...actions} />}
           {view === 'languages' && <select aria-label="Language" value={language} onChange={event => setParams({ view, language: event.target.value })}>
             <option value="">All languages</option>
             {options.map(code => <option key={code} value={code}>{languages.of(code)}</option>)}
           </select>}
           {exploring ? <Explore key={search} view={view} hasAccess={Boolean(access?.active)} fallback={[...spotlight, ...picks, ...saved, ...Object.values(feeds).flatMap(row => row || [])]} {...actions} /> :
-            view === 'profile' ? <Profile user={user} access={access} onAccessChange={setAccess} /> :
+            profileView ? <Profile user={user} access={access} onAccessChange={setAccess} saved={saved} diary={diary} actions={actions} initialTab={view === 'diary' ? 'diary' : 'list'} /> :
             view === 'admin' ? <AdminDashboard user={user} onAccessRefresh={refreshAccess} /> :
             view === 'finder' ? <VibeFinder titles={all} {...actions} /> :
-            view === 'showdown' ? <Showdown titles={all} loading={loading} user={user} {...actions} /> :
             view === 'night' ? <MovieNight titles={all} loading={loading} user={user} {...actions} /> :
-            grid ? <TitleCards title={heading} titles={items} history={history} grid {...actions} /> :
+            grid ? <TitleCards title={heading} titles={items} grid {...actions} /> :
             rows.map(([label, titles]) => <TitleCards key={label} title={label} titles={titles} trending={label === 'Trending now'} {...actions} />)}
           {loading && <p role="status">Loading titles…</p>}
-          {grid && !loading && !items.length && <p>{history ? 'Use the star on a title to start your watch diary.' : listOnly ? 'Bookmark a movie or show to see it here.' : 'No matching titles.'}</p>}
-          {!grid && !exploring && !accountView && view !== 'showdown' && <div className="actions">
+          {grid && !loading && !items.length && <p>No matching titles.</p>}
+          {!grid && !exploring && !accountView && <div className="actions">
             <Link className="secondary" to="?view=languages">Browse by language</Link>
             {view !== 'new' && <Link className="secondary" to="?view=new">New &amp; popular</Link>}
           </div>}

@@ -1,21 +1,18 @@
 import { useEffect, useState } from 'react'
 import { Navigate, Routes, Route, useLocation } from 'react-router-dom'
-import { onAuthStateChanged } from 'firebase/auth'
 import { ToastContainer } from 'react-toastify'
 import 'react-toastify/dist/ReactToastify.css'
-import { auth } from './firebase'
+import { onAuthChange, supabase } from './supabase'
 import Home from './pages/Home/Home'
 import Login from './pages/Login/Login'
 import Player from './pages/Player/Player'
 
 function App() {
-  const [user, setUser] = useState(auth ? undefined : null)
+  const [user, setUser] = useState(supabase ? undefined : null)
   const [pending, setPending] = useState(false)
   const { pathname, search, state } = useLocation()
 
-  useEffect(() => {
-    if (auth) return onAuthStateChanged(auth, setUser, () => setUser(null))
-  }, [])
+  useEffect(() => onAuthChange(setUser), [])
 
   if (user === undefined) return <p className="status" role="status">Loading…</p>
   const login = <Navigate to="/login" replace state={{ from: pathname + search }} />

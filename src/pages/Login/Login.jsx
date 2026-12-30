@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, Eye, EyeOff } from 'lucide-react'
 import { toast } from 'react-toastify'
 import './Login.css'
 import Brand from '../../components/Brand'
-import { auth, authenticate, authError } from '../../firebase'
+import { supabase, authenticate, authError } from '../../supabase'
 
 const labels = { login: 'Sign in', signup: 'Create account', reset: 'Send reset link' }
 const headings = { login: 'Welcome back', signup: 'Join CineVerse', reset: 'Reset password' }
@@ -33,11 +33,14 @@ export default function Login({ onPending }) {
     setPending(true)
     onPending(true)
     try {
-      await authenticate({
-        mode, name, email: email.trim(), password: data.get('password'), remember: data.has('remember'),
+      const result = await authenticate({
+        mode, name, email: email.trim(), password: data.get('password'),
       })
       if (mode === 'reset') {
         toast.success('If this account exists, check your email for a reset link.')
+        switchMode('login')
+      } else if (result?.needsConfirmation) {
+        toast.info('Account created! Check your email to confirm, then sign in.')
         switchMode('login')
       }
     } catch (error) {
@@ -62,8 +65,8 @@ export default function Login({ onPending }) {
             state?.log ? 'Sign in to add ' + state.log.name + ' to your diary.' :
             state?.save ? 'Sign in or create an account to save ' + state.save.name + '.' :
             mode === 'signup' ? 'Create your account to start a personal watchlist.' : 'Sign in to see your watchlist.'}</p>
-          {!auth && <p role="alert">Firebase is not configured. Set the Firebase variables in .env and restart the app.</p>}
-          <fieldset disabled={pending || !auth}>
+          {!supabase && <p role="alert">Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in .env and restart the app.</p>}
+          <fieldset disabled={pending || !supabase}>
             {mode === 'signup' && <label>Name<input name="name" autoComplete="name" required maxLength={80} placeholder="Your name" /></label>}
             <label>Email address<input value={email} onChange={event => setEmail(event.target.value)} name="email" autoComplete="email" type="email" required placeholder="you@example.com" /></label>
             {mode !== 'reset' && <>

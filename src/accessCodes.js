@@ -1,4 +1,4 @@
-import { app } from './firebase'
+import { supabase } from './supabase'
 import {
   DEFAULT_ADMIN_EMAIL,
   CODE_TTL_DAYS,
@@ -33,231 +33,128 @@ export function isAdmin(user) {
   return isAdminEmail(user?.email, ADMIN_EMAIL)
 }
 
-const LOCAL_CODES_KEY = 'cineverse:access:codes'
-const LOCAL_REDEMPTIONS_KEY = 'cineverse:access:redemptions'
-
-function readLocalMap(key) {
-  try {
-    const raw = JSON.parse(localStorage.getItem(key))
-    return raw && typeof raw === 'object' ? raw : {}
-  } catch {
-    return {}
+function rowToRecord(row) {
+  return {
+    code: row.code,
+    label: row.label || '',
+    createdAt: Date.parse(row.created_at),
+    expiresAt: Date.parse(row.expires_at),
+    createdBy: row.created_by || ADMIN_EMAIL,
+    revoked: Boolean(row.revoked),
+    claimedByUid: row.claimed_by_uid || null,
+    claimedByName: row.claimed_by_name || null,
+    claimedByEmail: row.claimed_by_email || null,
+    claimedAt: row.claimed_at ? Date.parse(row.claimed_at) : null,
   }
-}
-
-function writeLocalMap(key, value) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value))
-  } catch { /* ignore */ }
-}
-
-const emulated = import.meta.env?.DEV && import.meta.env?.VITE_USE_EMULATORS === 'true'
-let firestoreInstance = null
-
-async function getDb() {
-  if (!app) return null
-  const firestore = await import('firebase/firestore/lite')
-  if (!firestoreInstance) {
-    firestoreInstance = firestore.getFirestore(app)
-    if (emulated) firestore.connectFirestoreEmulator(firestoreInstance, '127.0.0.1', 8080)
-  }
-  return { db: firestoreInstance, firestore }
-}
-
-function isPermissionError(error) {
-  const code = error?.code || ''
-  return code === 'permission-denied' || code.endsWith('/permission-denied')
 }
 
 export async function fetchUserAccess(user) {
-  if (!user?.uid) return { active: false, status: 'none', redemption: null, storage: 'none' }
+  if (!supabase || !user?.uid) return { active: false, status: 'none', redemption: null }
   const now = Date.now()
-  try {
-    const ctx = await getDb()
-    if (ctx) {
-      const { db, firestore } = ctx
-      const snap = await firestore.getDoc(firestore.doc(db, 'accessRedemptions', user.uid))
-      if (!snap.exists()) return { active: false, status: 'none', redemption: null, storage: 'firestore' }
-      const redemption = snap.data()
-      const codeSnap = await firestore.getDoc(firestore.doc(db, 'accessCodes', redemption.code))
-      const codeDoc = codeSnap.exists() ? codeSnap.data() : null
-      const owned = !codeDoc?.claimedByUid || codeDoc.claimedByUid === user.uid
-      const status = codeDoc && owned ? getCodeStatus(codeDoc, now) : 'invalid'
-      const expiresAt = codeDoc ? codeDoc.expiresAt : redemption.expiresAt
-      return {
-        active: status === 'active',
-        status,
-        redemption: { ...redemption, expiresAt, daysLeft: status === 'active' ? daysRemaining(expiresAt, now) : 0 },
-        storage: 'firestore',
-      }
-    }
-  } catch (error) {
-    if (!isPermissionError(error)) throw error
-  }
+  const { data, error } = await supabase
+    .from('access_codes')
+    .select('*')
+    .eq('claimed_by_uid', user.uid)
+    .order('claimed_at', { ascending: false })
 
-  const redemptions = readLocalMap(LOCAL_REDEMPTIONS_KEY)
-  const codes = readLocalMap(LOCAL_CODES_KEY)
-  const redemption = redemptions[user.uid]
-  if (!redemption) return { active: false, status: 'none', redemption: null, storage: 'local' }
-  const codeDoc = codes[redemption.code]
-  const owned = !codeDoc?.claimedByUid || codeDoc.claimedByUid === user.uid
-  const status = codeDoc && owned ? getCodeStatus(codeDoc, now) : 'invalid'
-  const expiresAt = codeDoc ? codeDoc.expiresAt : redemption.expiresAt
+  if (error) throw error
+  if (!data?.length) return { active: false, status: 'none', redemption: null }
+
+  const records = data.map(rowToRecord)
+  const chosen = records.find(record => getCodeStatus(record, now) === 'active') || records[0]
+  const status = getCodeStatus(chosen, now)
   return {
     active: status === 'active',
     status,
-    redemption: { ...redemption, expiresAt, daysLeft: status === 'active' ? daysRemaining(expiresAt, now) : 0 },
-    storage: 'local',
+    redemption: {
+      uid: user.uid,
+      name: chosen.claimedByName || user.displayName || 'User',
+      email: chosen.claimedByEmail || user.email || '',
+      code: chosen.code,
+      redeemedAt: chosen.claimedAt || chosen.createdAt,
+      expiresAt: chosen.expiresAt,
+      daysLeft: status === 'active' ? daysRemaining(chosen.expiresAt, now) : 0,
+    },
   }
 }
 
 export async function redeemAccessCode(user, rawCode) {
+  if (!supabase) throw new Error('Supabase is not configured.')
   if (!user?.uid) throw new Error('Sign in first to activate a code.')
   const code = normalizeAccessCode(rawCode)
   if (!code) throw new Error('Enter a valid access code.')
+
+  const { data, error } = await supabase.rpc('redeem_access_code', { p_code: code })
+  if (error) throw new Error(error.message || 'Could not activate code.')
+
   const now = Date.now()
-
-  try {
-    const ctx = await getDb()
-    if (ctx) {
-      const { db, firestore } = ctx
-      const codeSnap = await firestore.getDoc(firestore.doc(db, 'accessCodes', code))
-      const codeDoc = codeSnap.exists() ? codeSnap.data() : null
-      const check = canUserClaimCode(codeDoc, user.uid, now)
-      if (!check.ok) throw new Error(check.reason)
-
-      const name = user.displayName || user.email?.split('@')[0] || 'User'
-      const email = user.email || ''
-      if (!codeDoc.claimedByUid) {
-        await firestore.updateDoc(firestore.doc(db, 'accessCodes', code), {
-          claimedByUid: user.uid,
-          claimedByName: name,
-          claimedByEmail: email,
-          claimedAt: now,
-        })
-      }
-
-      const redemption = {
-        uid: user.uid,
-        name,
-        email,
-        code,
-        redeemedAt: now,
-        expiresAt: codeDoc.expiresAt,
-      }
-      await firestore.setDoc(firestore.doc(db, 'accessRedemptions', user.uid), redemption)
-      return {
-        active: true,
-        status: 'active',
-        redemption: { ...redemption, daysLeft: daysRemaining(codeDoc.expiresAt, now) },
-        storage: 'firestore',
-      }
-    }
-  } catch (error) {
-    if (!isPermissionError(error)) throw error
-  }
-
-  const codes = readLocalMap(LOCAL_CODES_KEY)
-  const codeDoc = codes[code]
-  const check = canUserClaimCode(codeDoc, user.uid, now)
-  if (!check.ok) throw new Error(check.reason)
-
-  const name = user.displayName || user.email?.split('@')[0] || 'User'
-  const email = user.email || ''
-  if (!codeDoc.claimedByUid) {
-    codes[code] = {
-      ...codeDoc,
-      claimedByUid: user.uid,
-      claimedByName: name,
-      claimedByEmail: email,
-      claimedAt: now,
-    }
-    writeLocalMap(LOCAL_CODES_KEY, codes)
-  }
-
-  const redemption = {
-    uid: user.uid,
-    name,
-    email,
-    code,
-    redeemedAt: now,
-    expiresAt: codeDoc.expiresAt,
-  }
-  const redemptions = readLocalMap(LOCAL_REDEMPTIONS_KEY)
-  redemptions[user.uid] = redemption
-  writeLocalMap(LOCAL_REDEMPTIONS_KEY, redemptions)
   return {
     active: true,
     status: 'active',
-    redemption: { ...redemption, daysLeft: daysRemaining(codeDoc.expiresAt, now) },
-    storage: 'local',
+    redemption: {
+      ...data,
+      daysLeft: daysRemaining(data.expiresAt, now),
+    },
   }
 }
 
 export async function generateAdminCode(user, label = '') {
+  if (!supabase) throw new Error('Supabase is not configured.')
   if (!isAdmin(user)) throw new Error('Only the admin can generate access codes.')
   const record = createCodeRecord({ label, createdBy: user.email })
 
-  try {
-    const ctx = await getDb()
-    if (ctx) {
-      const { db, firestore } = ctx
-      await firestore.setDoc(firestore.doc(db, 'accessCodes', record.code), record)
-      return { record, storage: 'firestore' }
-    }
-  } catch (error) {
-    if (!isPermissionError(error)) throw error
-  }
+  const { data, error } = await supabase
+    .from('access_codes')
+    .insert({
+      code: record.code,
+      label: record.label,
+      created_at: new Date(record.createdAt).toISOString(),
+      expires_at: new Date(record.expiresAt).toISOString(),
+      created_by: record.createdBy,
+      revoked: false,
+    })
+    .select('*')
+    .single()
 
-  const codes = readLocalMap(LOCAL_CODES_KEY)
-  codes[record.code] = record
-  writeLocalMap(LOCAL_CODES_KEY, codes)
-  return { record, storage: 'local' }
+  if (error) throw new Error(error.message || 'Could not generate code.')
+  return { record: rowToRecord(data) }
 }
 
 export async function toggleCodeRevoked(user, code, revoked) {
+  if (!supabase) throw new Error('Supabase is not configured.')
   if (!isAdmin(user)) throw new Error('Only the admin can manage access codes.')
   const normalized = normalizeAccessCode(code)
 
-  try {
-    const ctx = await getDb()
-    if (ctx) {
-      const { db, firestore } = ctx
-      await firestore.updateDoc(firestore.doc(db, 'accessCodes', normalized), { revoked: Boolean(revoked) })
-      return { storage: 'firestore' }
-    }
-  } catch (error) {
-    if (!isPermissionError(error)) throw error
-  }
+  const { error } = await supabase
+    .from('access_codes')
+    .update({ revoked: Boolean(revoked) })
+    .eq('code', normalized)
 
-  const codes = readLocalMap(LOCAL_CODES_KEY)
-  if (codes[normalized]) {
-    codes[normalized] = { ...codes[normalized], revoked: Boolean(revoked) }
-    writeLocalMap(LOCAL_CODES_KEY, codes)
-  }
-  return { storage: 'local' }
+  if (error) throw new Error(error.message || 'Could not update code.')
 }
 
 export async function fetchAdminDashboard(user) {
+  if (!supabase) throw new Error('Supabase is not configured.')
   if (!isAdmin(user)) throw new Error('Admin access required.')
 
-  try {
-    const ctx = await getDb()
-    if (ctx) {
-      const { db, firestore } = ctx
-      const [codesSnap, redemptionsSnap] = await Promise.all([
-        firestore.getDocs(firestore.collection(db, 'accessCodes')),
-        firestore.getDocs(firestore.collection(db, 'accessRedemptions')),
-      ])
-      const codes = codesSnap.docs.map(d => d.data())
-      const redemptions = redemptionsSnap.docs.map(d => d.data())
-      return { ...summarizeUsage(codes, redemptions), storage: 'firestore' }
-    }
-  } catch (error) {
-    if (!isPermissionError(error)) throw error
-  }
+  const { data, error } = await supabase
+    .from('access_codes')
+    .select('*')
+    .order('created_at', { ascending: false })
 
-  const codes = Object.values(readLocalMap(LOCAL_CODES_KEY))
-  const redemptions = Object.values(readLocalMap(LOCAL_REDEMPTIONS_KEY))
-  return { ...summarizeUsage(codes, redemptions), storage: 'local' }
+  if (error) throw new Error(error.message || 'Could not load dashboard.')
+
+  const codes = (data || []).map(rowToRecord)
+  const redemptions = codes
+    .filter(c => c.claimedByUid)
+    .map(c => ({
+      uid: c.claimedByUid,
+      name: c.claimedByName || 'User',
+      email: c.claimedByEmail || '',
+      code: c.code,
+      redeemedAt: c.claimedAt || c.createdAt,
+      expiresAt: c.expiresAt,
+    }))
+
+  return summarizeUsage(codes, redemptions)
 }

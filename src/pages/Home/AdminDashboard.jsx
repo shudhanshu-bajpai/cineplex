@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { AlertTriangle, Ban, Check, Copy, KeyRound, Plus, RefreshCw, RotateCcw, Search, ShieldCheck, Users } from 'lucide-react'
+import { Ban, Check, Copy, KeyRound, Plus, RefreshCw, RotateCcw, Search, ShieldCheck, Users } from 'lucide-react'
 import { toast } from 'react-toastify'
 import {
   CODE_TTL_DAYS,
@@ -118,15 +118,6 @@ export default function AdminDashboard({ user, onAccessRefresh }) {
           </button>
         </div>
       </header>
-
-      {data?.storage === 'local' && (
-        <div className="storage-banner" role="status">
-          <AlertTriangle size={16} />
-          <span>
-            Local browser storage fallback active — deploy <code>firestore.rules</code> in Firebase to sync codes across all users and devices.
-          </span>
-        </div>
-      )}
 
       <div className="kpi-strip">
         <div className="kpi-cell">

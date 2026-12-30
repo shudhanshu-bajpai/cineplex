@@ -1,21 +1,27 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowUpRight, KeyRound, ShieldCheck } from 'lucide-react'
 import { toast } from 'react-toastify'
 import { CODE_TTL_DAYS, isAdmin, redeemAccessCode } from '../../accessCodes'
+import TitleCards from '../../components/TitleCards/TitleCards'
 import './Access.css'
 
 const formatDate = ms => new Date(ms).toLocaleDateString(undefined, { dateStyle: 'medium' })
 
-export default function Profile({ user, access, onAccessChange }) {
+export default function Profile({ user, access, onAccessChange, saved, diary, actions, initialTab = 'list' }) {
   const [code, setCode] = useState('')
   const [saving, setSaving] = useState(false)
+  const [libraryTab, setLibraryTab] = useState(initialTab)
   const admin = isAdmin(user)
   const redemption = access?.redemption
   const status = access?.active ? 'active' : redemption ? access.status : 'none'
   const progress = access?.active
     ? Math.min(100, Math.max(4, Math.round((redemption.daysLeft / CODE_TTL_DAYS) * 100)))
     : 0
+
+  useEffect(() => {
+    setLibraryTab(initialTab)
+  }, [initialTab])
 
   async function handleSubmit(event) {
     event.preventDefault()
@@ -36,13 +42,16 @@ export default function Profile({ user, access, onAccessChange }) {
     }
   }
 
+  const history = libraryTab === 'diary'
+  const items = history ? diary : saved
+
   return (
     <section className="access-page">
       <header className="access-header">
         <div>
           <span className="eyebrow">Account</span>
           <h1>Profile</h1>
-          <p>Manage your account and unique invite code.</p>
+          <p>Manage your invite code, watchlist, and watch diary.</p>
         </div>
         {admin && (
           <div className="access-header-actions">
@@ -74,6 +83,14 @@ export default function Profile({ user, access, onAccessChange }) {
               <span className={'status-dot ' + status}>
                 {status === 'none' ? 'Inactive' : status}
               </span>
+            </div>
+            <div className="identity-status-row">
+              <span>Watchlist</span>
+              <strong>{saved.length}</strong>
+            </div>
+            <div className="identity-status-row">
+              <span>Watched</span>
+              <strong>{diary.length}</strong>
             </div>
             {access?.active && (
               <>
@@ -141,6 +158,45 @@ export default function Profile({ user, access, onAccessChange }) {
               </button>
             </div>
           </form>
+        </div>
+      </div>
+
+      <div className="surface">
+        <div className="panel-toolbar">
+          <div>
+            <h2>Library</h2>
+            <p className="surface-sub">Your saved titles and rated watch history.</p>
+          </div>
+          <div className="seg-tabs" role="tablist" aria-label="Library sections">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!history}
+              onClick={() => setLibraryTab('list')}
+            >
+              Watchlist <span className="seg-count">{saved.length}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={history}
+              onClick={() => setLibraryTab('diary')}
+            >
+              Watch Diary <span className="seg-count">{diary.length}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="profile-library-body">
+          {items.length > 0 ? (
+            <TitleCards titles={items} history={history} grid {...actions} />
+          ) : (
+            <p className="empty-state">
+              {history
+                ? 'Use the star on any movie or show to start your watch diary.'
+                : 'Bookmark any movie or show to save it to your watchlist.'}
+            </p>
+          )}
         </div>
       </div>
     </section>
